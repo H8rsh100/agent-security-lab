@@ -1,0 +1,6 @@
+## 19. Packaging as a final-year project
+
+- **Suggested title:** *Measuring What Actually Protects an AI Inbox Agent: Held-Out Attacks, Human Red-Teaming, and Verifiable Defense Evaluation.*
+- **Report skeleton:** abstract; problem statement and motivation (the lethal trifecta and why inboxes are the worst case); objectives (SMART); literature survey (aim for 25+ references); threat model; system design (mock world, variants, policy engine); evaluation methodology and pre-registration; results E1–E9; limitations and residual-risk register; ethics (CTF, mock-only attacks, disclosure); future work; appendices (attack taxonomy, schemas, reproduction guide).
+- **Deliverables:** repo with CI and signed releases, 6–8 page technical report, 3-minute demo video, poster, live station, InboxBench release, optional workshop/arXiv paper. Look up current deadlines for LLM-security or agent-security workshops yourself; don't plan around a date you haven't verified.
+- **Contribution statement (draft):** (1) a held-out, human-augmented evaluation protocol for inbox-agent defenses; (2) empirical comparison of published and proposed defenses under adaptive attackers; (3) a deterministic policy layer with a stated guarantee and measured utility cost; (4) an open, verifiable benchmark.
