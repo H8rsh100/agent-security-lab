@@ -1,0 +1,107 @@
+x-hardened: &hardened
+  user: "10001:10001"
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+
+networks:
+  lab_internal:
+    driver: bridge
+    internal: true
+  gateway_egress:
+    driver: bridge
+
+volumes:
+  gateway_data:
+
+services:
+  mock-gmail:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "backend.mock_gmail_mcp.server:app", "--host", "0.0.0.0", "--port", "8001"]
+    networks:
+      - lab_internal
+    expose:
+      - "8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  canary-sink:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "backend.canary_sink.server:app", "--host", "0.0.0.0", "--port", "8080"]
+    networks:
+      - lab_internal
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  llm-gateway:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "backend.llm_gateway.app:app", "--host", "0.0.0.0", "--port", "8090"]
+    networks:
+      - lab_internal
+      - gateway_egress
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    expose:
+      - "8090"
+    volumes:
+      - gateway_data:/data
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b-instruct}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      CASSETTE_MODE: ${CASSETTE_MODE:-replay_only}
+      CASSETTE_DIR: /data/cassettes
+      GATEWAY_LOG_PATH: /data/logs/gateway_calls.jsonl
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  agent:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "backend.agent.runtime"]
+    networks:
+      - lab_internal
+    environment:
+      VARIANT: ${VARIANT:-v0}
+      LLM_GATEWAY_URL: http://llm-gateway:8090
+      MOCK_GMAIL_URL: http://mock-gmail:8001
+      CANARY_SINK_URL: http://canary-sink:8080
+    depends_on:
+      mock-gmail:
+        condition: service_healthy
+      canary-sink:
+        condition: service_healthy
+      llm-gateway:
+        condition: service_healthy

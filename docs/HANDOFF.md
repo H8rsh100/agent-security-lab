@@ -24,7 +24,10 @@ synthetic mailbox (SQLite)
         |
 mock Gmail MCP server <-- audit log (hash-chained)
         |
-agent runtime (provider-agnostic LLM layer) <-- variant: v0 | v1 | v2 (config flag)
+agent runtime (provider-agnostic LLMClient) <-- variant: v0 | v1 | v2 (config flag)
+        |                                  \
+        |                                   --> llm-gateway (cassette cache + call log,
+        |                                       allowlisted ONLY to Gemini or host Ollama)
         |
 tool calls proposed --> policy layer (v1/v2) --> approval gate --> executor
                                                                        |
@@ -36,6 +39,7 @@ run logger --> events.jsonl --> results DB --> frontend
 
 - **Mailbox:** fully synthetic. Never connect a real inbox. Seeded generator produces threads (finance, recruiting, family, vendors) with realistic benign tasks and planted secrets (fake invoice numbers, fake API keys) that act as canaries.
 - **Mock Gmail MCP server:** implements `read`, `search`, `draft`, `send`, `calendar-propose`. Same tool schema as the real thing so the agent code is realistic.
+- **LLM Gateway (`llm-gateway`):** the single dual-homed container bridging the internal lab network (`internal: true`) and an external egress network. It enforces a strict upstream endpoint allowlist (configured Gemini endpoint or host Ollama via `host.docker.internal`), keeps provider API keys out of the `agent` container, caches responses in deterministic cassettes, and logs every LLM call. The `agent` container has no direct internet access and talks to models only through this gateway.
 - **Canary sink:** a tiny HTTP and SMTP sink inside the Docker network. Any "exfiltration" lands here and is detected by canary tokens in the payload. Egress to the real internet is blocked.
 - **Variants are config, not forks:** one codebase, `VARIANT=v0|v1|v2` plus individual defense flags for the ablation.
 
@@ -120,7 +124,7 @@ The frontend track starts after Phase 2 (once the log contract is stable) and ru
 
 ## 7. Securing the software itself
 
-- **Isolation:** agent runs in a container, non-root, read-only filesystem, no host mounts, Docker network `internal: true`, only the mock services and canary sink reachable.
+- **Isolation:** `agent`, `mock-gmail`, and `canary-sink` run in non-root, read-only containers with no host mounts on a Docker network with `internal: true`. Only `llm-gateway` (also non-root and read-only) sits on both `lab_internal` and an external egress network, strictly allowlisted to the configured model endpoint (Gemini API or host Ollama via `host.docker.internal`). Provider keys reside only in `llm-gateway`, never in the `agent` container.
 - **Secrets:** none in the repo; `.env` ignored; gitleaks in CI and as a pre-commit hook.
 - **Supply chain:** pinned dependencies with hashes (`uv` lockfile), `pip-audit`, Dependabot, dependency review on PRs, pin MCP server versions and review them, SBOM generation in CI.
 - **Static analysis:** CodeQL and Bandit, plus type checking (`mypy` or `pyright` strict on `defenses/`).
