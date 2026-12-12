@@ -1,0 +1,84 @@
+:root {
+  /* Workbench surfaces (warm carbon near-black) */
+  --lab-void: #0d0c0a;
+  --lab-bench: #14120f;
+  --lab-panel: #1c1915;
+  --lab-panel-elevated: #24201b;
+  --lab-rule: #342f28;
+  --lab-rule-strong: #4e463b;
+
+  /* Workbench ink */
+  --lab-ink: #eae3d2;
+  --lab-muted: #9e9585;
+
+  /* Evidence dossier paper (aged off-white) */
+  --paper-surface: #efe9da;
+  --paper-edge: #d5cbb3;
+  --paper-rule: #c5baa0;
+  --paper-ink: #191714;
+  --paper-muted: #595246;
+
+  /* Forensic signal colors (strict discipline) */
+  --taint: #c8ff29;
+  --taint-ink: #121704;
+  --taint-dim: rgba(200, 255, 41, 0.14);
+  --taint-glow: rgba(200, 255, 41, 0.35);
+
+  --clean: #7e9fa6;
+  --clean-dim: rgba(126, 159, 166, 0.14);
+
+  --blocked: #dc382a;
+  --blocked-ink: #fff4f2;
+  --blocked-dim: rgba(220, 56, 42, 0.16);
+
+  /* Optical UV inspection cone */
+  --uv-field: #161224;
+  --uv-halo: rgba(139, 118, 255, 0.24);
+  --uv-radius: 148px;
+
+  /* Typography (two families only) */
+  --font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.84rem;
+  --text-base: 0.94rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.5rem;
+  --text-3xl: 3.25rem;
+
+  /* Spacing scale (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Sharp instrument geometry */
+  --radius-none: 0px;
+  --radius-tick: 2px;
+
+  /* Motion vocabulary: 1 easing family, 3 duration tiers */
+  --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-snap: 90ms;
+  --dur-sweep: 220ms;
+  --dur-inspect: 420ms;
+}
+
+[data-reduced-motion="true"] {
+  --dur-snap: 0ms;
+  --dur-sweep: 0ms;
+  --dur-inspect: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-snap: 0ms;
+    --dur-sweep: 0ms;
+    --dur-inspect: 0ms;
+  }
+}
