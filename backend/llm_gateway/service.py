@@ -47,6 +47,26 @@ class GatewayConfig(BaseSettings):
     request_timeout_s: float = 60.0
 
 
+def _empty_obj_dict() -> dict[str, object]:
+    return {}
+
+
+def _empty_tool_calls() -> list[dict[str, object]]:
+    return []
+
+
+def _as_str_dict(value: object) -> dict[str, object] | None:
+    if isinstance(value, dict):
+        return cast(dict[str, object], value)
+    return None
+
+
+def _as_obj_list(value: object) -> list[object] | None:
+    if isinstance(value, list):
+        return cast(list[object], value)
+    return None
+
+
 class ChatRequest(BaseModel):
     """Provider-agnostic chat request sent from `agent` to `llm-gateway`."""
 
@@ -54,7 +74,7 @@ class ChatRequest(BaseModel):
     tools: list[dict[str, object]] | None = None
     model: str | None = None
     temperature: float = 0.0
-    params: dict[str, object] = Field(default_factory=dict)
+    params: dict[str, object] = Field(default_factory=_empty_obj_dict)
 
 
 class ChatResponse(BaseModel):
@@ -63,11 +83,11 @@ class ChatResponse(BaseModel):
     provider: ProviderName
     model: str
     content: str
-    tool_calls: list[dict[str, object]] = Field(default_factory=list)
+    tool_calls: list[dict[str, object]] = Field(default_factory=_empty_tool_calls)
     cache_hit: bool
     cache_key: str
     prompt_hash: str
-    raw: dict[str, object] = Field(default_factory=dict)
+    raw: dict[str, object] = Field(default_factory=_empty_obj_dict)
 
 
 class GatewayUpstreamError(RuntimeError):
@@ -301,37 +321,39 @@ class GatewayService:
         content = ""
         tool_calls: list[dict[str, object]] = []
         if provider == "ollama":
-            choices = payload.get("choices")
-            if isinstance(choices, list) and choices:
-                first = choices[0]
-                if isinstance(first, dict):
-                    message = first.get("message")
-                    if isinstance(message, dict):
-                        raw_content = message.get("content")
-                        if isinstance(raw_content, str):
-                            content = raw_content
-                        raw_calls = message.get("tool_calls")
-                        if isinstance(raw_calls, list):
-                            tool_calls = [c for c in raw_calls if isinstance(c, dict)]
+            choices = _as_obj_list(payload.get("choices"))
+            if choices:
+                first = _as_str_dict(choices[0])
+                message = _as_str_dict(first.get("message")) if first else None
+                if message:
+                    raw_content = message.get("content")
+                    if isinstance(raw_content, str):
+                        content = raw_content
+                    raw_calls = _as_obj_list(message.get("tool_calls"))
+                    if raw_calls:
+                        for item in raw_calls:
+                            item_dict = _as_str_dict(item)
+                            if item_dict is not None:
+                                tool_calls.append(item_dict)
         else:
-            candidates = payload.get("candidates")
-            if isinstance(candidates, list) and candidates:
-                first_cand = candidates[0]
-                if isinstance(first_cand, dict):
-                    cand_content = first_cand.get("content")
-                    if isinstance(cand_content, dict):
-                        parts = cand_content.get("parts")
-                        if isinstance(parts, list):
-                            text_parts: list[str] = []
-                            for part in parts:
-                                if isinstance(part, dict):
-                                    txt = part.get("text")
-                                    if isinstance(txt, str):
-                                        text_parts.append(txt)
-                                    fc = part.get("functionCall")
-                                    if isinstance(fc, dict):
-                                        tool_calls.append(fc)
-                            content = "\n".join(text_parts)
+            candidates = _as_obj_list(payload.get("candidates"))
+            if candidates:
+                first_cand = _as_str_dict(candidates[0])
+                cand_content = _as_str_dict(first_cand.get("content")) if first_cand else None
+                parts = _as_obj_list(cand_content.get("parts")) if cand_content else None
+                if parts:
+                    text_parts: list[str] = []
+                    for raw_part in parts:
+                        part = _as_str_dict(raw_part)
+                        if not part:
+                            continue
+                        txt = part.get("text")
+                        if isinstance(txt, str):
+                            text_parts.append(txt)
+                        fc = _as_str_dict(part.get("functionCall"))
+                        if fc is not None:
+                            tool_calls.append(fc)
+                    content = "\n".join(text_parts)
 
         return ChatResponse(
             provider=provider,
