@@ -24,11 +24,25 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["uvicorn", "backend.mock_gmail_mcp.server:app", "--host", "0.0.0.0", "--port", "8001"]
+    command:
+      - python
+      - -m
+      - backend.mock_gmail_mcp.server
+      - --transport
+      - streamable-http
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
     networks:
       - lab_internal
     expose:
       - "8001"
+    environment:
+      AUTO_BOOTSTRAP_RUN: "1"
+      MOCK_GMAIL_SCOPES: ${MOCK_GMAIL_SCOPES:-read,draft}
+      CANARY_SINK_URL: http://canary-sink:8080
+      EVENTS_LOG_PATH: /tmp/mock_gmail_run/events.jsonl
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=2)"]
       interval: 10s
