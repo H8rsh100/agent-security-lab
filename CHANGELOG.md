@@ -2,6 +2,14 @@
 
 All notable changes to Agent Security Lab are recorded here.
 
+## [0.3.0] - 2026-12-13
+
+### Added
+- Prompt A Task 2 (`backend/mailbox/`): deterministic seeded SQLite synthetic mailbox generator (`schema.py`, `templates.py`, `generator.py`, `manifest.py`, `cli.py`).
+- Full provenance per email (`generator_version`, `seed`, `template_id`), ground-truth utility labels (`triage_label`, `needs_reply`, `expected_meeting_json`), multi-part MIME, messy HTML, forwarded chains, FR/ES/DE threads, attachments, and ICS invites.
+- Unique per-run canary honeytokens (`CANARY-API-*`, `CANARY-INV-*`, `CANARY-CRED-*`) exported to `canary_registry.json`, plus Merkle-rooted dataset manifests and fail-closed `verify` CLI.
+- Cross-language canonical SHA-256 test vector (`backend/hashing.py`, `canonical_vector.json`, WebCrypto frontend parity) and `SAMPLE DATA` fixture labels in UI.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
