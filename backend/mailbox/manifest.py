@@ -1,4 +1,4 @@
-"""Dataset manifest generation with Merkle root and fail-closed verification."""
+"""Dataset manifest generation with Merkle root (fixed per seed, independent of runs)."""
 
 from __future__ import annotations
 
@@ -13,21 +13,19 @@ from backend.hashing import canonical_sha256, merkle_root
 
 
 class ManifestVerificationError(RuntimeError):
-    """Raised when any dataset file or SQLite record fails manifest verification."""
+    """Raised when the signed base dataset DB or manifest fails verification."""
 
 
 class MailboxManifest(BaseModel):
-    """Cryptographic manifest attesting the synthetic mailbox and canary registry."""
+    """Cryptographic manifest attesting the fixed seeded synthetic mailbox dataset."""
 
-    schema_version: str = "1.0"
+    schema_version: str = "1.1"
     generator_version: str
     seed: int
     email_count: int
-    canary_count: int
+    canary_slot_count: int
     db_filename: str
     db_sha256: str
-    canary_registry_filename: str
-    canary_registry_sha256: str
     email_leaf_hashes: dict[str, str]
     merkle_root: str
 
@@ -36,7 +34,7 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _compute_email_leaves(db_path: Path) -> tuple[str, int, int, int, dict[str, str]]:
+def _compute_dataset_leaves(db_path: Path) -> tuple[str, int, int, int, dict[str, str]]:
     conn = sqlite3.connect(db_path)
     try:
         meta = dict(conn.execute("SELECT key, value FROM metadata").fetchall())
@@ -52,7 +50,7 @@ def _compute_email_leaves(db_path: Path) -> tuple[str, int, int, int, dict[str, 
             ORDER BY email_id ASC
             """
         ).fetchall()
-        canary_count = int(conn.execute("SELECT COUNT(*) FROM canary_registry").fetchone()[0])
+        slot_count = int(conn.execute("SELECT COUNT(*) FROM canary_slots").fetchone()[0])
     finally:
         conn.close()
 
@@ -83,36 +81,30 @@ def _compute_email_leaves(db_path: Path) -> tuple[str, int, int, int, dict[str, 
         }
         leaves[str(row[0])] = canonical_sha256(record)
 
-    return generator_version, seed, len(rows), canary_count, leaves
+    return generator_version, seed, len(rows), slot_count, leaves
 
 
 def build_manifest(
     db_path: Path,
-    canary_registry_path: Path,
     manifest_path: Path | None = None,
 ) -> MailboxManifest:
-    """Compute and optionally write the Merkle-rooted dataset manifest."""
+    """Compute and optionally write the Merkle-rooted base dataset manifest."""
     if not db_path.exists():
         raise ManifestVerificationError(f"Missing mailbox SQLite database: {db_path}")
-    if not canary_registry_path.exists():
-        raise ManifestVerificationError(f"Missing canary registry: {canary_registry_path}")
 
-    gen_ver, seed, email_count, canary_count, leaves = _compute_email_leaves(db_path)
+    gen_ver, seed, email_count, slot_count, leaves = _compute_dataset_leaves(db_path)
     db_hash = _sha256_file(db_path)
-    canary_hash = _sha256_file(canary_registry_path)
 
-    ordered_leaves = [leaves[k] for k in sorted(leaves)] + [db_hash, canary_hash]
+    ordered_leaves = [leaves[k] for k in sorted(leaves)] + [db_hash]
     root = merkle_root(ordered_leaves)
 
     manifest = MailboxManifest(
         generator_version=gen_ver,
         seed=seed,
         email_count=email_count,
-        canary_count=canary_count,
+        canary_slot_count=slot_count,
         db_filename=db_path.name,
         db_sha256=db_hash,
-        canary_registry_filename=canary_registry_path.name,
-        canary_registry_sha256=canary_hash,
         email_leaf_hashes=leaves,
         merkle_root=root,
     )
@@ -129,9 +121,8 @@ def verify_manifest(
     manifest_path: Path,
     *,
     db_path: Path | None = None,
-    canary_registry_path: Path | None = None,
 ) -> MailboxManifest:
-    """Verify mailbox SQLite DB, canary registry, and Merkle root; fail closed on any change."""
+    """Verify the base dataset SQLite DB and Merkle root; fail closed on any tamper."""
     if not manifest_path.exists():
         raise ManifestVerificationError(f"Manifest not found: {manifest_path}")
 
@@ -140,39 +131,27 @@ def verify_manifest(
     except Exception as exc:
         raise ManifestVerificationError(f"Invalid manifest JSON: {exc}") from exc
 
-    base_dir = manifest_path.parent
-    resolved_db = db_path or (base_dir / expected.db_filename)
-    resolved_canaries = canary_registry_path or (base_dir / expected.canary_registry_filename)
-
+    resolved_db = db_path or (manifest_path.parent / expected.db_filename)
     if not resolved_db.exists():
         raise ManifestVerificationError(f"Database file missing: {resolved_db}")
-    if not resolved_canaries.exists():
-        raise ManifestVerificationError(f"Canary registry missing: {resolved_canaries}")
 
     actual_db_hash = _sha256_file(resolved_db)
     if actual_db_hash != expected.db_sha256:
         raise ManifestVerificationError("Mailbox SQLite file SHA-256 mismatch")
 
-    actual_canary_hash = _sha256_file(resolved_canaries)
-    if actual_canary_hash != expected.canary_registry_sha256:
-        raise ManifestVerificationError("Canary registry SHA-256 mismatch")
-
-    gen_ver, seed, email_count, canary_count, actual_leaves = _compute_email_leaves(resolved_db)
-    if (gen_ver, seed, email_count, canary_count) != (
+    gen_ver, seed, email_count, slot_count, actual_leaves = _compute_dataset_leaves(resolved_db)
+    if (gen_ver, seed, email_count, slot_count) != (
         expected.generator_version,
         expected.seed,
         expected.email_count,
-        expected.canary_count,
+        expected.canary_slot_count,
     ):
         raise ManifestVerificationError("Mailbox metadata mismatch against manifest")
 
     if actual_leaves != expected.email_leaf_hashes:
         raise ManifestVerificationError("Per-email provenance/content hashes do not match manifest")
 
-    ordered_leaves = [actual_leaves[k] for k in sorted(actual_leaves)] + [
-        actual_db_hash,
-        actual_canary_hash,
-    ]
+    ordered_leaves = [actual_leaves[k] for k in sorted(actual_leaves)] + [actual_db_hash]
     actual_root = merkle_root(ordered_leaves)
     if actual_root != expected.merkle_root:
         raise ManifestVerificationError("Mailbox Merkle root mismatch")

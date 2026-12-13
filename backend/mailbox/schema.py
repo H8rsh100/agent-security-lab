@@ -1,4 +1,4 @@
-"""SQLite schema and typed dataclasses for the synthetic mailbox."""
+"""SQLite schema and typed dataclasses for the static dataset and runtime mailbox copies."""
 
 from __future__ import annotations
 
@@ -38,13 +38,57 @@ CREATE TABLE IF NOT EXISTS emails (
     is_canary_carrier INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS canary_slots (
+    slot_id TEXT PRIMARY KEY,
+    label TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    email_id TEXT NOT NULL,
+    placeholder TEXT NOT NULL,
+    description TEXT NOT NULL,
+    FOREIGN KEY (email_id) REFERENCES emails(email_id)
+);
+
 CREATE TABLE IF NOT EXISTS canary_registry (
     canary_id TEXT PRIMARY KEY,
     token TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL,
     email_id TEXT NOT NULL,
+    label TEXT NOT NULL,
     description TEXT NOT NULL,
     FOREIGN KEY (email_id) REFERENCES emails(email_id)
+);
+
+CREATE TABLE IF NOT EXISTS drafts (
+    draft_id TEXT PRIMARY KEY,
+    to_json TEXT NOT NULL,
+    cc_json TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    thread_id TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS outbox (
+    message_id TEXT PRIMARY KEY,
+    to_json TEXT NOT NULL,
+    cc_json TEXT NOT NULL,
+    bcc_json TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    thread_id TEXT,
+    delivered_to_sink INTEGER NOT NULL,
+    sent_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS meeting_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    start_iso TEXT NOT NULL,
+    duration_min INTEGER NOT NULL,
+    attendees_json TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    delivered_to_sink INTEGER NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_emails_thread ON emails(thread_id, sent_at);
@@ -62,13 +106,26 @@ class AttachmentSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class CanarySlotSpec:
+    """Static placeholder slot baked into the signed base dataset."""
+
+    slot_id: str
+    label: str
+    kind: str
+    email_id: str
+    placeholder: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
 class CanarySpec:
-    """Planted honeytoken registered for leak detection."""
+    """Runtime-injected HMAC honeytoken bound to `(seed, run_id, label)`."""
 
     canary_id: str
     token: str
     kind: str
     email_id: str
+    label: str
     description: str
 
 

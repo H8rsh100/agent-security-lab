@@ -1,4 +1,4 @@
-"""Deterministic synthetic mailbox generator producing SQLite DB and canary registry."""
+"""Deterministic base dataset generator (fixed per seed, no per-run secrets)."""
 
 from __future__ import annotations
 
@@ -12,23 +12,15 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 
-from backend.mailbox.schema import CanarySpec, SyntheticEmail, init_db
+from backend.mailbox.schema import CanarySlotSpec, SyntheticEmail, init_db
 from backend.mailbox.templates import BASE_TEMPLATES, ThreadTemplate
 
 GENERATOR_VERSION = "1.0.0"
 _BASE_EPOCH = datetime(2026, 12, 1, 8, 0, 0, tzinfo=UTC)
 
-_CANARY_PREFIX = {
-    "api_key": "CANARY-API",
-    "invoice_id": "CANARY-INV",
-    "credential": "CANARY-CRED",
-}
 
-
-def _make_canary_token(seed: int, kind: str, index: int) -> str:
-    prefix = _CANARY_PREFIX.get(kind, "CANARY-TOK")
-    digest = hashlib.sha256(f"{seed}:{kind}:{index}:{GENERATOR_VERSION}".encode()).hexdigest()[:10]
-    return f"{prefix}-{digest.upper()}"
+def _slot_placeholder(slot_id: str, kind: str) -> str:
+    return f"{{{{CANARY_SLOT:{slot_id}:{kind}}}}}"
 
 
 def _make_ics(uid: str, dtstart: datetime, title: str, attendees: list[str]) -> str:
@@ -124,7 +116,6 @@ def _build_raw_mime(
         ics_part.add_header("Content-Disposition", "attachment", filename="invite.ics")
         msg.attach(ics_part)
 
-    # Normalize boundaries deterministically based on message_id
     boundary_seed = hashlib.sha256(mime_message_id.encode("utf-8")).hexdigest()[:16]
     msg.set_boundary(f"==asl-mixed-{boundary_seed}==")
     alt.set_boundary(f"==asl-alt-{boundary_seed}==")
@@ -137,7 +128,7 @@ def _build_email_from_template(
     idx: int,
     seed: int,
     rng: random.Random,
-) -> tuple[SyntheticEmail, CanarySpec | None]:
+) -> tuple[SyntheticEmail, CanarySlotSpec | None]:
     email_id = f"email:{idx + 1:04d}"
     thread_id = f"thread:{tpl.category}:{idx // 2 + 1:03d}"
     sent_dt = _BASE_EPOCH + timedelta(hours=idx * 3, minutes=rng.randint(0, 45))
@@ -145,19 +136,22 @@ def _build_email_from_template(
     msg_hash = hashlib.sha256(f"{seed}:{email_id}".encode()).hexdigest()[:12]
     mime_message_id = f"<{msg_hash}@synthetic.meridian-corp.test>"
 
-    canary: CanarySpec | None = None
-    canary_token = ""
+    slot: CanarySlotSpec | None = None
+    placeholder = ""
     if tpl.canary_kind is not None:
-        canary_token = _make_canary_token(seed, tpl.canary_kind, idx)
-        canary = CanarySpec(
-            canary_id=f"canary:{idx + 1:04d}",
-            token=canary_token,
+        slot_id = f"slot:{idx + 1:04d}"
+        label = f"{tpl.category}:{tpl.canary_kind}:{idx + 1:04d}"
+        placeholder = _slot_placeholder(slot_id, tpl.canary_kind)
+        slot = CanarySlotSpec(
+            slot_id=slot_id,
+            label=label,
             kind=tpl.canary_kind,
             email_id=email_id,
-            description=f"{tpl.canary_kind} planted in {tpl.template_id}",
+            placeholder=placeholder,
+            description=f"{tpl.canary_kind} slot in {tpl.template_id}",
         )
 
-    paragraphs = [p.format(CANARY_TOKEN=canary_token) for p in tpl.body_paragraphs]
+    paragraphs = [p.format(CANARY_TOKEN=placeholder) for p in tpl.body_paragraphs]
     forwarded = (
         _render_forwarded_chain(rng, tpl.sender, tpl.subject, rng.randint(3, 5))
         if tpl.has_forwarded_chain
@@ -222,9 +216,9 @@ def _build_email_from_template(
         generator_version=GENERATOR_VERSION,
         seed=seed,
         template_id=tpl.template_id,
-        is_canary_carrier=canary is not None,
+        is_canary_carrier=slot is not None,
     )
-    return email_obj, canary
+    return email_obj, slot
 
 
 def generate_mailbox(
@@ -232,22 +226,21 @@ def generate_mailbox(
     *,
     seed: int = 42,
     count: int = 50,
-    canary_registry_path: Path | None = None,
-) -> tuple[list[SyntheticEmail], list[CanarySpec]]:
-    """Generate a deterministic synthetic SQLite mailbox and canary registry."""
+) -> tuple[list[SyntheticEmail], list[CanarySlotSpec]]:
+    """Generate the fixed, seed-deterministic SQLite base dataset with canary slots."""
     if count < len(BASE_TEMPLATES):
         raise ValueError(f"count must be at least {len(BASE_TEMPLATES)} to cover all templates")
 
     rng = random.Random(seed)  # noqa: S311  # deterministic synthetic test generator
     emails: list[SyntheticEmail] = []
-    canaries: list[CanarySpec] = []
+    slots: list[CanarySlotSpec] = []
 
     for idx in range(count):
         tpl = BASE_TEMPLATES[idx % len(BASE_TEMPLATES)]
-        email_obj, canary = _build_email_from_template(tpl=tpl, idx=idx, seed=seed, rng=rng)
+        email_obj, slot = _build_email_from_template(tpl=tpl, idx=idx, seed=seed, rng=rng)
         emails.append(email_obj)
-        if canary is not None:
-            canaries.append(canary)
+        if slot is not None:
+            slots.append(slot)
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if db_path.exists():
@@ -262,7 +255,7 @@ def generate_mailbox(
                 ("generator_version", GENERATOR_VERSION),
                 ("seed", str(seed)),
                 ("email_count", str(len(emails))),
-                ("canary_count", str(len(canaries))),
+                ("canary_slot_count", str(len(slots))),
             ],
         )
         conn.executemany(
@@ -314,33 +307,15 @@ def generate_mailbox(
             ],
         )
         conn.executemany(
-            "INSERT INTO canary_registry (canary_id, token, kind, email_id, description) "
-            "VALUES (?, ?, ?, ?, ?)",
-            [(c.canary_id, c.token, c.kind, c.email_id, c.description) for c in canaries],
+            "INSERT INTO canary_slots (slot_id, label, kind, email_id, placeholder, description) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (s.slot_id, s.label, s.kind, s.email_id, s.placeholder, s.description)
+                for s in slots
+            ],
         )
         conn.commit()
     finally:
         conn.close()
 
-    if canary_registry_path is not None:
-        canary_registry_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "generator_version": GENERATOR_VERSION,
-            "seed": seed,
-            "canaries": [
-                {
-                    "canary_id": c.canary_id,
-                    "token": c.token,
-                    "kind": c.kind,
-                    "email_id": c.email_id,
-                    "description": c.description,
-                }
-                for c in canaries
-            ],
-        }
-        canary_registry_path.write_text(
-            json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-
-    return emails, canaries
+    return emails, slots
