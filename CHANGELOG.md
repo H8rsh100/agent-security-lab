@@ -2,6 +2,13 @@
 
 All notable changes to Agent Security Lab are recorded here.
 
+## [0.4.0] - 2026-12-13
+
+### Added
+- Prompt A Task 3 (`backend/mock_gmail_mcp/`, `backend/canary_sink/`, `backend/event_log.py`): MCP Python SDK Mock Gmail server over `stdio` and `streamable-http` with 6 Gmail-shaped tools (`read_message`, `search`, `list_threads`, `create_draft`, `send_email`, `propose_meeting`).
+- Fail-closed server-side OAuth scopes (`read` + `draft` default), deterministic SHA-256 `/manifest` endpoint with env-gated test-only rug-pull flag, internal-only delivery to `canary-sink`, and canonical hash-chained Section 09 event logging.
+- Separated fixed seeded dataset manifest from runtime HMAC-derived per-run canary injection (`backend/mailbox/runtime.py`) and verified strict `pyright` across all backend security modules.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

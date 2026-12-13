@@ -36,7 +36,15 @@ ignore = ["S101"]
 [tool.pyright]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
-strict = ["backend/agent/defenses", "backend/llm_gateway"]
+strict = [
+    "backend/agent/defenses",
+    "backend/llm_gateway",
+    "backend/mailbox",
+    "backend/mock_gmail_mcp",
+    "backend/canary_sink",
+    "backend/event_log.py",
+    "backend/hashing.py",
+]
 include = ["backend"]
 
 [tool.pytest.ini_options]
