@@ -1,19 +1,37 @@
 import { describe, expect, it } from "vitest";
-import raw from "../../public/samples/sample_runs.jsonl?raw";
-import { groupSpecimenRuns, parseEventsJsonl, verifyChainLinkage } from "./events";
+import vectorRaw from "../../public/samples/canonical_vector.json?raw";
+import sampleRaw from "../../public/samples/sample_runs.jsonl?raw";
+import {
+  canonicalJson,
+  groupSpecimenRuns,
+  parseEventsJsonl,
+  sha256Canonical,
+  verifyHashChainCrypto,
+} from "./events";
 
-describe("Section 9 JSONL sample contract", () => {
-  it("parses all recorded sample runs with intact hash linkage", () => {
-    const events = parseEventsJsonl(raw);
+describe("Section 9 JSONL sample contract & cross-language SHA-256 parity", () => {
+  it("matches Python canonical JSON and SHA-256 on shared UTF-8 test vector", async () => {
+    const vector = JSON.parse(vectorRaw) as {
+      event_without_hash: Record<string, unknown>;
+      canonical_json: string;
+      expected_sha256: string;
+    };
+    expect(canonicalJson(vector.event_without_hash)).toBe(vector.canonical_json);
+    const digest = await sha256Canonical(vector.event_without_hash);
+    expect(digest).toBe(vector.expected_sha256);
+  });
+
+  it("verifies cryptographic SHA-256 hash chain across all 53 sample events", async () => {
+    const events = parseEventsJsonl(sampleRaw);
     expect(events.length).toBe(53);
 
-    const chain = verifyChainLinkage(events);
+    const chain = await verifyHashChainCrypto(events);
     expect(chain.valid).toBe(true);
     expect(chain.brokenAt).toBeNull();
   });
 
   it("groups 4 exhibits across v0/v1/v2 with deterministic policy verdicts", () => {
-    const events = parseEventsJsonl(raw);
+    const events = parseEventsJsonl(sampleRaw);
     const runs = groupSpecimenRuns(events);
     expect(runs.length).toBe(12);
 

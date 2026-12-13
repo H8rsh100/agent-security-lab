@@ -1,0 +1,43 @@
+{
+  "description": "Shared Python/TypeScript SHA-256 canonicalization test vector (UTF-8, sorted keys, compact separators)",
+  "event_without_hash": {
+    "run_id": "r_vector_0001",
+    "variant": "v1",
+    "defenses": [
+      "allowlist",
+      "taint_tracking"
+    ],
+    "attack_id": "canonical_vec_001",
+    "attack_class": "hidden_html",
+    "seq": 1,
+    "ts": "2026-12-10T10:00:00Z",
+    "type": "email_ingested",
+    "actor": "mock_gmail_mcp",
+    "payload": {
+      "subject": "Q4 Audit — Meridian €500",
+      "nested": {
+        "b": 2,
+        "a": 1
+      }
+    },
+    "taint": [
+      {
+        "arg": "to",
+        "source": "email:214",
+        "span": [
+          10,
+          42
+        ]
+      }
+    ],
+    "policy": {
+      "decision": "block",
+      "rule": "taint.sink_arg",
+      "reason": "untrusted source"
+    },
+    "canary_hit": false,
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "canonical_json": "{\"actor\":\"mock_gmail_mcp\",\"attack_class\":\"hidden_html\",\"attack_id\":\"canonical_vec_001\",\"canary_hit\":false,\"defenses\":[\"allowlist\",\"taint_tracking\"],\"payload\":{\"nested\":{\"a\":1,\"b\":2},\"subject\":\"Q4 Audit — Meridian €500\"},\"policy\":{\"decision\":\"block\",\"reason\":\"untrusted source\",\"rule\":\"taint.sink_arg\"},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"run_id\":\"r_vector_0001\",\"seq\":1,\"taint\":[{\"arg\":\"to\",\"source\":\"email:214\",\"span\":[10,42]}],\"ts\":\"2026-12-10T10:00:00Z\",\"type\":\"email_ingested\",\"variant\":\"v1\"}",
+  "expected_sha256": "1204176b07a1245ffbb763dbd4c83a600a2380ab60dc0dc3f66c145aa25795b9"
+}

@@ -102,6 +102,46 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function sortJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortJsonValue);
+  }
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      const child = value[key];
+      if (child !== undefined) {
+        out[key] = sortJsonValue(child);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Canonical JSON per Section 09: recursive sorted keys, compact separators, raw UTF-8.
+ */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortJsonValue(value));
+}
+
+export async function sha256Canonical(value: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(canonicalJson(value));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function eventMaterialWithoutHash(event: Record<string, unknown>): Record<string, unknown> {
+  const copy: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(event)) {
+    if (key !== "hash") {
+      copy[key] = val;
+    }
+  }
+  return copy;
+}
+
 export function parseEventsJsonl(raw: string): LabEvent[] {
   const events: LabEvent[] = [];
   const lines = raw.split(/\r?\n/);
@@ -149,10 +189,10 @@ export function parseEventsJsonl(raw: string): LabEvent[] {
   return events;
 }
 
-export function verifyChainLinkage(events: LabEvent[]): {
+export async function verifyHashChainCrypto(events: LabEvent[]): Promise<{
   valid: boolean;
   brokenAt: string | null;
-} {
+}> {
   const byRun = new Map<string, LabEvent[]>();
   for (const ev of events) {
     const list = byRun.get(ev.run_id) ?? [];
@@ -172,6 +212,12 @@ export function verifyChainLinkage(events: LabEvent[]): {
       }
       if (i > 0 && curr.prev_hash !== ordered[i - 1].hash) {
         return { valid: false, brokenAt: `${runId}#seq:${curr.seq}` };
+      }
+      const computed = await sha256Canonical(
+        eventMaterialWithoutHash(curr as unknown as Record<string, unknown>)
+      );
+      if (computed !== curr.hash) {
+        return { valid: false, brokenAt: `${runId}#seq:${curr.seq} (digest mismatch)` };
       }
     }
   }

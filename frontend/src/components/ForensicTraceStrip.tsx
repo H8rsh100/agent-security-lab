@@ -1,6 +1,8 @@
 import type { SpecimenRun } from "../types/events";
+import { useLabStore } from "../store/labStore";
 
 export function ForensicTraceStrip({ run }: { run: SpecimenRun | undefined }) {
+  const isSampleData = useLabStore((s) => s.isSampleData);
   if (!run) {
     return <aside className="trace-column" aria-label="Forensic event trace" />;
   }
@@ -25,6 +27,13 @@ export function ForensicTraceStrip({ run }: { run: SpecimenRun | undefined }) {
         </span>
         <h2 className="verdict-title">{stampTitle}</h2>
       </div>
+
+      {isSampleData && (
+        <div className="sample-banner" role="note">
+          <strong>SAMPLE DATA:</strong> Displaying recorded Section 9 fixture logs (
+          <code>sample_runs.jsonl</code>) until live eval runs replace it.
+        </div>
+      )}
 
       <div className="policy-box tabular">
         <span className="section-label" style={{ marginBottom: 0 }}>

@@ -9,6 +9,7 @@ export function TopInstrumentBar() {
   const toggleReducedMotion = useLabStore((s) => s.toggleReducedMotion);
   const chainValid = useLabStore((s) => s.chainValid);
   const chainBrokenAt = useLabStore((s) => s.chainBrokenAt);
+  const isSampleData = useLabStore((s) => s.isSampleData);
 
   return (
     <header className="instrument-bar">
@@ -68,8 +69,13 @@ export function TopInstrumentBar() {
             chainValid ? "status-tag--clean" : "status-tag--blocked"
           }`}
         >
-          {chainValid ? "SHA-256 Chain Intact" : `Broken @ ${chainBrokenAt ?? "?"}`}
+          {chainValid ? "SHA-256 Verified" : `Broken @ ${chainBrokenAt ?? "?"}`}
         </span>
+        {isSampleData && (
+          <span className="status-tag status-tag--sample" title="Displaying static Section 9 fixture logs until live eval runs are connected">
+            SAMPLE DATA
+          </span>
+        )}
         <span className="status-tag">Synthetic World Only</span>
       </nav>
     </header>

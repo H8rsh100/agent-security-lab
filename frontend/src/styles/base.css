@@ -134,6 +134,26 @@ button:hover {
   background: var(--blocked-dim);
 }
 
+.status-tag--sample {
+  color: var(--taint);
+  border-color: var(--taint);
+  background: var(--taint-dim);
+  font-weight: 600;
+}
+
+.sample-banner {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--taint);
+  background: var(--taint-dim);
+  color: var(--lab-ink);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.sample-banner strong {
+  color: var(--taint);
+}
+
 /* Main Containment Layout */
 .bench-grid {
   flex: 1;

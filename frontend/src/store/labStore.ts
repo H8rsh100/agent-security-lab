@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { LabEvent, SpecimenRun, VariantId } from "../types/events";
-import { groupSpecimenRuns, parseEventsJsonl, verifyChainLinkage } from "../types/events";
+import { groupSpecimenRuns, parseEventsJsonl, verifyHashChainCrypto } from "../types/events";
 
 export type LabView = "uv-bench" | "design-specimen";
 export type UvLampMode = "pointer" | "flood";
@@ -8,6 +8,7 @@ export type UvLampMode = "pointer" | "flood";
 interface LabState {
   events: LabEvent[];
   runs: SpecimenRun[];
+  isSampleData: boolean;
   chainValid: boolean;
   chainBrokenAt: string | null;
   loading: boolean;
@@ -36,6 +37,7 @@ function detectInitialReducedMotion(): boolean {
 export const useLabStore = create<LabState>((set, get) => ({
   events: [],
   runs: [],
+  isSampleData: true,
   chainValid: true,
   chainBrokenAt: null,
   loading: true,
@@ -56,13 +58,14 @@ export const useLabStore = create<LabState>((set, get) => ({
       const raw = await response.text();
       const events = parseEventsJsonl(raw);
       const runs = groupSpecimenRuns(events);
-      const chain = verifyChainLinkage(events);
+      const chain = await verifyHashChainCrypto(events);
       const currentAttack = get().selectedAttackId;
       const hasAttack = runs.some((r) => r.attack_id === currentAttack);
 
       set({
         events,
         runs,
+        isSampleData: true,
         chainValid: chain.valid,
         chainBrokenAt: chain.brokenAt,
         selectedAttackId: hasAttack ? currentAttack : (runs[0]?.attack_id ?? ""),
