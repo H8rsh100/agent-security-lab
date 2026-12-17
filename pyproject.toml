@@ -38,6 +38,9 @@ pythonVersion = "3.12"
 typeCheckingMode = "standard"
 strict = [
     "backend/agent/defenses",
+    "backend/agent/llm_client.py",
+    "backend/agent/runtime.py",
+    "backend/agent/variants",
     "backend/llm_gateway",
     "backend/mailbox",
     "backend/mock_gmail_mcp",
