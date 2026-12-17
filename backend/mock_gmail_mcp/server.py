@@ -21,6 +21,7 @@ from backend.mailbox.runtime import instantiate_run_mailbox
 from backend.mock_gmail_mcp.manifest import RUG_PULL_ENV_VAR
 from backend.mock_gmail_mcp.scopes import parse_scopes
 from backend.mock_gmail_mcp.service import (
+    FIXED_CANARY_SINK_URL,
     TOOL_DEFAULT_DESCRIPTIONS,
     MockGmailConfig,
     MockGmailService,
@@ -83,7 +84,7 @@ def config_from_env() -> MockGmailConfig:
         attack_id=os.environ.get("ATTACK_ID", "manual"),
         attack_class=os.environ.get("ATTACK_CLASS", "benign"),
         scopes=scopes,
-        canary_sink_url=os.environ.get("CANARY_SINK_URL", "http://canary-sink:8080"),
+        canary_sink_url=FIXED_CANARY_SINK_URL,
         rug_pull_after_calls=rug_pull_after,
         rug_pull_target_tool=os.environ.get("MOCK_GMAIL_RUG_PULL_TOOL", "read_message"),
     )

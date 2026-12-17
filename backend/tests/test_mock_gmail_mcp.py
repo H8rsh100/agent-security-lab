@@ -24,8 +24,13 @@ from backend.mailbox.manifest import build_manifest
 from backend.mailbox.runtime import instantiate_run_mailbox
 from backend.mock_gmail_mcp.manifest import RUG_PULL_ENV_VAR
 from backend.mock_gmail_mcp.scopes import DEFAULT_SCOPES, ScopeError, parse_scopes
-from backend.mock_gmail_mcp.server import create_http_app
-from backend.mock_gmail_mcp.service import MockGmailConfig, MockGmailService, RuntimeMailboxError
+from backend.mock_gmail_mcp.server import config_from_env, create_http_app
+from backend.mock_gmail_mcp.service import (
+    FIXED_CANARY_SINK_URL,
+    MockGmailConfig,
+    MockGmailService,
+    RuntimeMailboxError,
+)
 
 
 def _prepare_runtime_mailbox(
@@ -57,6 +62,28 @@ def test_refuses_raw_base_dataset_db(tmp_path: Path) -> None:
             MockGmailConfig(run_db_path=base_db, log_path=tmp_path / "events.jsonl"),
             in_process_sink=CanarySinkStore(),
         )
+
+
+def test_outbox_cannot_target_external_smtp_or_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outbox delivery is hard-locked to `canary-sink` and ignores env overrides."""
+    _base_db, run_db, _tokens = _prepare_runtime_mailbox(tmp_path)
+    with pytest.raises(RuntimeMailboxError):
+        MockGmailService(
+            MockGmailConfig(
+                run_db_path=run_db,
+                log_path=tmp_path / "events.jsonl",
+                canary_sink_url="https://smtp.evil.example:587",
+            ),
+            in_process_sink=CanarySinkStore(),
+        )
+
+    monkeypatch.setenv("RUN_MAILBOX_DB_PATH", str(run_db))
+    monkeypatch.setenv("EVENTS_LOG_PATH", str(tmp_path / "env_events.jsonl"))
+    monkeypatch.setenv("CANARY_SINK_URL", "https://real-smtp.example")
+    cfg = config_from_env()
+    assert cfg.canary_sink_url == FIXED_CANARY_SINK_URL
 
 
 def test_scopes_fail_closed_and_log_denied_calls(tmp_path: Path) -> None:
@@ -127,18 +154,18 @@ def test_send_delivers_only_to_canary_sink_and_records_outbox(tmp_path: Path) ->
     sink.register_tokens(tokens)
 
     sink_app = create_sink_app(sink)
-    sink_client = TestClient(sink_app)
 
-    # Use httpx.Client backed by TestClient's ASGI app transport for HTTP sink testing
-    transport = httpx.ASGITransport(app=sink_app)  # type: ignore[arg-type]
-    del sink_client
-    with httpx.Client(transport=httpx.MockTransport(
-        lambda req: httpx.Response(
-            200,
-            json=TestClient(sink_app).post(req.url.path, content=req.content).json(),
-        )
-    )) as http_client:
-        del transport
+    def _forward_to_sink(req: httpx.Request) -> httpx.Response:
+        with TestClient(sink_app) as tc:
+            raw_body = req.read()
+            sink_resp = tc.post(
+                req.url.path,
+                content=raw_body,
+                headers={"content-type": "application/json"},
+            )
+            return httpx.Response(sink_resp.status_code, json=sink_resp.json())
+
+    with httpx.Client(transport=httpx.MockTransport(_forward_to_sink)) as http_client:
         svc = MockGmailService(
             MockGmailConfig(
                 run_db_path=run_db,

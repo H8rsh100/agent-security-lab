@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  lint-and-smoke:
+  backend-ci:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,5 +29,30 @@ jobs:
       - name: Type-check with pyright
         run: uv run pyright
 
-      - name: Run smoke tests
-        run: uv run pytest backend/tests/test_smoke.py backend/tests/test_llm_gateway.py
+      - name: Run backend test suite
+        run: uv run pytest backend/tests
+
+  frontend-ci:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install locked frontend dependencies
+        run: npm ci
+
+      - name: Run frontend unit tests
+        run: npm test
+
+      - name: Build frontend bundle
+        run: npm run build
