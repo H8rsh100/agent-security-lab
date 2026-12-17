@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
+from typing import cast
 
 from backend.mailbox.schema import CanarySlotSpec, SyntheticEmail, init_db
 from backend.mailbox.templates import BASE_TEMPLATES, ThreadTemplate
@@ -164,7 +165,7 @@ def _build_email_from_template(
     if tpl.has_ics and tpl.expected_meeting is not None:
         participants_raw = tpl.expected_meeting.get("participants", [])
         participants = (
-            [str(p) for p in participants_raw]
+            [str(p) for p in cast(list[object], participants_raw)]
             if isinstance(participants_raw, list)
             else []
         )

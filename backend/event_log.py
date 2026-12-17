@@ -52,12 +52,20 @@ class PolicyDecisionRecord(BaseModel):
     reason: str
 
 
+def _empty_taint() -> list[TaintSpan]:
+    return []
+
+
+def _empty_defenses() -> list[str]:
+    return []
+
+
 class LogEvent(BaseModel):
     """Exact Section 09 log-contract event."""
 
     run_id: str
     variant: str
-    defenses: list[str] = Field(default_factory=list)
+    defenses: list[str] = Field(default_factory=_empty_defenses)
     attack_id: str
     attack_class: str
     seq: int
@@ -65,7 +73,7 @@ class LogEvent(BaseModel):
     type: EventType
     actor: str
     payload: dict[str, object] = Field(default_factory=dict)
-    taint: list[TaintSpan] = Field(default_factory=list)
+    taint: list[TaintSpan] = Field(default_factory=_empty_taint)
     policy: PolicyDecisionRecord | None = None
     canary_hit: bool = False
     prev_hash: str
