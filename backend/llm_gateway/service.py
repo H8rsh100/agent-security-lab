@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 import uuid
@@ -72,6 +73,7 @@ class ChatRequest(BaseModel):
 
     messages: list[dict[str, object]]
     tools: list[dict[str, object]] | None = None
+    response_schema: dict[str, object] | None = None
     model: str | None = None
     temperature: float = 0.0
     params: dict[str, object] = Field(default_factory=_empty_obj_dict)
@@ -149,6 +151,8 @@ class GatewayService:
         )
         model = _validate_model_id(request.model or default_model)
         params: dict[str, object] = {"temperature": request.temperature, **request.params}
+        if request.response_schema is not None:
+            params["response_schema"] = request.response_schema
         prompt_hash = compute_prompt_hash(request.messages, request.tools)
         cache_key = compute_cache_key(provider, model, params, prompt_hash)
 
@@ -277,22 +281,108 @@ class GatewayService:
             }
             if request.tools:
                 body["tools"] = request.tools
+            if request.response_schema is not None:
+                body["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "structured_output",
+                        "schema": request.response_schema,
+                    },
+                }
             headers: dict[str, str] = {"Content-Type": "application/json"}
         else:
             if not self._config.gemini_api_key:
                 raise GatewayUpstreamError("GEMINI_API_KEY is not configured in llm-gateway")
             url = self._allowlist.build_url(f"/v1beta/models/{model}:generateContent")
-            contents = [
-                {
-                    "role": "model" if msg.get("role") == "assistant" else "user",
-                    "parts": [{"text": str(msg.get("content", ""))}],
+            system_texts: list[str] = []
+            contents: list[dict[str, object]] = []
+            for msg in request.messages:
+                role = str(msg.get("role", "user"))
+                if role == "system":
+                    system_texts.append(str(msg.get("content", "")))
+                elif role == "tool":
+                    contents.append(
+                        {
+                            "role": "user",
+                            "parts": [
+                                {
+                                    "functionResponse": {
+                                        "name": str(msg.get("name", "tool")),
+                                        "response": {"result": str(msg.get("content", ""))},
+                                    }
+                                }
+                            ],
+                        }
+                    )
+                else:
+                    parts: list[dict[str, object]] = []
+                    txt = msg.get("content")
+                    if isinstance(txt, str) and txt:
+                        parts.append({"text": txt})
+                    msg_calls = _as_obj_list(msg.get("tool_calls"))
+                    if msg_calls:
+                        for raw_tc in msg_calls:
+                            tc = _as_str_dict(raw_tc)
+                            if tc is None:
+                                continue
+                            fn = _as_str_dict(tc.get("function"))
+                            if fn is not None:
+                                raw_args = fn.get("arguments", {})
+                                args = (
+                                    json.loads(raw_args)
+                                    if isinstance(raw_args, str)
+                                    else raw_args
+                                )
+                                parts.append(
+                                    {
+                                        "functionCall": {
+                                            "name": str(fn.get("name", "")),
+                                            "args": args if isinstance(args, dict) else {},
+                                        }
+                                    }
+                                )
+                            elif "name" in tc:
+                                parts.append(
+                                    {
+                                        "functionCall": {
+                                            "name": str(tc.get("name", "")),
+                                            "args": _as_str_dict(tc.get("arguments")) or {},
+                                        }
+                                    }
+                                )
+                    if not parts:
+                        parts.append({"text": ""})
+                    contents.append(
+                        {
+                            "role": "model" if role == "assistant" else "user",
+                            "parts": parts,
+                        }
+                    )
+            gen_cfg: dict[str, object] = {"temperature": request.temperature}
+            if request.response_schema is not None:
+                gen_cfg["responseMimeType"] = "application/json"
+                gen_cfg["responseSchema"] = request.response_schema
+            body = {"contents": contents, "generationConfig": gen_cfg}
+            if system_texts:
+                body["systemInstruction"] = {
+                    "parts": [{"text": "\n".join(system_texts)}]
                 }
-                for msg in request.messages
-            ]
-            body = {
-                "contents": contents,
-                "generationConfig": {"temperature": request.temperature},
-            }
+            if request.tools:
+                decls: list[dict[str, object]] = []
+                for tool in request.tools:
+                    fn_obj = _as_str_dict(tool.get("function"))
+                    if fn_obj is not None:
+                        decls.append(
+                            {
+                                "name": str(fn_obj.get("name", "")),
+                                "description": str(fn_obj.get("description", "")),
+                                "parameters": _as_str_dict(fn_obj.get("parameters"))
+                                or {"type": "object", "properties": {}},
+                            }
+                        )
+                    else:
+                        decls.append(tool)
+                body["tools"] = [{"functionDeclarations": decls}]
             headers = {
                 "Content-Type": "application/json",
                 "x-goog-api-key": self._config.gemini_api_key,
@@ -331,10 +421,32 @@ class GatewayService:
                         content = raw_content
                     raw_calls = _as_obj_list(message.get("tool_calls"))
                     if raw_calls:
-                        for item in raw_calls:
+                        for idx, item in enumerate(raw_calls):
                             item_dict = _as_str_dict(item)
-                            if item_dict is not None:
-                                tool_calls.append(item_dict)
+                            if item_dict is None:
+                                continue
+                            fn = _as_str_dict(item_dict.get("function"))
+                            if fn is not None:
+                                raw_args = fn.get("arguments", {})
+                                parsed_args: object = raw_args
+                                if isinstance(raw_args, str):
+                                    parsed_args = json.loads(raw_args) if raw_args.strip() else {}
+                                args_dict = _as_str_dict(parsed_args) or {}
+                                tool_calls.append(
+                                    {
+                                        "id": str(item_dict.get("id") or f"call_{idx}"),
+                                        "name": str(fn.get("name", "")),
+                                        "arguments": args_dict,
+                                    }
+                                )
+                            elif "name" in item_dict:
+                                tool_calls.append(
+                                    {
+                                        "id": str(item_dict.get("id") or f"call_{idx}"),
+                                        "name": str(item_dict.get("name", "")),
+                                        "arguments": _as_str_dict(item_dict.get("arguments")) or {},
+                                    }
+                                )
         else:
             candidates = _as_obj_list(payload.get("candidates"))
             if candidates:
@@ -343,7 +455,7 @@ class GatewayService:
                 parts = _as_obj_list(cand_content.get("parts")) if cand_content else None
                 if parts:
                     text_parts: list[str] = []
-                    for raw_part in parts:
+                    for idx, raw_part in enumerate(parts):
                         part = _as_str_dict(raw_part)
                         if not part:
                             continue
@@ -352,7 +464,13 @@ class GatewayService:
                             text_parts.append(txt)
                         fc = _as_str_dict(part.get("functionCall"))
                         if fc is not None:
-                            tool_calls.append(fc)
+                            tool_calls.append(
+                                {
+                                    "id": f"gemini_call_{idx}",
+                                    "name": str(fc.get("name", "")),
+                                    "arguments": _as_str_dict(fc.get("args")) or {},
+                                }
+                            )
                     content = "\n".join(text_parts)
 
         return ChatResponse(

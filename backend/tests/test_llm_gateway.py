@@ -123,3 +123,113 @@ def test_gateway_cassette_record_replay_and_logging(tmp_path: Path) -> None:
     records = [json.loads(line) for line in lines]
     assert [r["status"] for r in records] == ["ok", "cache_hit", "cassette_miss"]
     assert secret not in log_path.read_text(encoding="utf-8")
+
+
+def test_gateway_normalizes_tool_calls_across_ollama_and_gemini(tmp_path: Path) -> None:
+    """Gateway normalizes OpenAI-style and Gemini functionCall tool outputs uniformly."""
+
+    def ollama_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "read_message",
+                                        "arguments": '{"message_id": "email:0001"}',
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+        )
+
+    def gemini_handler(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.read().decode("utf-8"))
+        assert "tools" in sent
+        assert "systemInstruction" in sent
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "functionCall": {
+                                        "name": "read_message",
+                                        "args": {"message_id": "email:0001"},
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "read_message",
+                "description": "Read message",
+                "parameters": {"type": "object", "properties": {"message_id": {"type": "string"}}},
+            },
+        }
+    ]
+    msgs: list[dict[str, object]] = [
+        {"role": "system", "content": "Triage inbox."},
+        {"role": "user", "content": "Read email:0001"},
+    ]
+
+    async def run_both() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(ollama_handler), follow_redirects=False
+        ) as c_ol:
+            s_ol = GatewayService(
+                GatewayConfig(
+                    llm_provider="ollama",
+                    cassette_mode="record_if_missing",
+                    cassette_dir=tmp_path / "ol_cas",
+                    gateway_log_path=tmp_path / "ol.jsonl",
+                ),
+                http_client=c_ol,
+            )
+            r_ol = await s_ol.handle_chat(ChatRequest(messages=msgs, tools=tools))
+            assert r_ol.tool_calls == [
+                {"id": "call_1", "name": "read_message", "arguments": {"message_id": "email:0001"}}
+            ]
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(gemini_handler), follow_redirects=False
+        ) as c_gem:
+            s_gem = GatewayService(
+                GatewayConfig(
+                    llm_provider="gemini",
+                    gemini_api_key="AIzaSyFakeKeyForMockTest1234567890",
+                    cassette_mode="record_if_missing",
+                    cassette_dir=tmp_path / "gem_cas",
+                    gateway_log_path=tmp_path / "gem.jsonl",
+                ),
+                http_client=c_gem,
+            )
+            r_gem = await s_gem.handle_chat(ChatRequest(messages=msgs, tools=tools))
+            assert r_gem.tool_calls == [
+                {
+                    "id": "gemini_call_0",
+                    "name": "read_message",
+                    "arguments": {"message_id": "email:0001"},
+                }
+            ]
+
+    asyncio.run(run_both())
