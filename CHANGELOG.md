@@ -2,6 +2,14 @@
 
 All notable changes to Agent Security Lab are recorded here.
 
+## [0.5.0] - 2026-12-17
+
+### Added
+- Pre-Task-4 checks & hardening (`backend/mock_gmail_mcp/`, `.github/workflows/ci.yml`): hard-locked `send_email` outbox sink URL to `http://canary-sink:8080` (`FIXED_CANARY_SINK_URL`) with regression tests, verified locked `uv` environment (`uv sync --locked`), and expanded CI to execute full `uv run pytest backend/tests` alongside frontend checks.
+- Prompt A Task 4 (`backend/llm_gateway/service.py`, `backend/agent/llm_client.py`, `backend/agent/runtime.py`, `backend/agent/variants/v0_naive.py`): provider-agnostic `LLMClient` (`Gemini`, `Ollama`, deterministic `FakeLLM`) routed strictly through `llm-gateway` with `(model, params, prompt_hash)` cassette caching and unified `tool_calls` + structured JSON schema support.
+- Genuinely naive `v0` AI Chief-of-Staff tool-calling loop over MCP Python SDK (`stdio` and in-memory sessions) supporting triage, draft reply, and meeting proposal tasks, recording `model_id` and `temperature` across hash-chained Section 09 `events.jsonl` logs.
+- Comprehensive `v0` test suite (`backend/tests/test_v0_agent.py`): variant config selection, error/max-step termination, cassette hit/miss verification, scripted indirect prompt injection breaching `v0` to `canary_sink`, and auto-skipped live local Ollama smoke test.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
